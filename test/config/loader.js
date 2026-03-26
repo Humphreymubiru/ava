@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -114,6 +115,34 @@ test.serial('rethrows wrapped module errors', notOk('throws'), (t, error) => {
 });
 
 test.serial('throws an error if a .js config file has no default export', notOk('no-default-export'));
+
+test.serial('findRepoRoot throws on unexpected FS errors', async t => {
+	const statStub = sinon.stub(fs.promises, 'stat');
+	statStub.rejects(Object.assign(new Error('access denied'), {code: 'EACCES'}));
+	t.teardown(() => statStub.restore());
+
+	const cwdStub = sinon.stub(process, 'cwd');
+	t.teardown(() => cwdStub.restore());
+	cwdStub.returns(resolve('package-only'));
+
+	const error = await t.throwsAsync(loadConfig());
+	t.true(error.message.startsWith('Failed to find repository root'));
+	t.is(error.cause.code, 'EACCES');
+});
+
+test.serial('throws a descriptive error if config file access fails with EIO', async t => {
+	const accessStub = sinon.stub(fs.promises, 'access');
+	accessStub.rejects(Object.assign(new Error('I/O error'), {code: 'EIO'}));
+	t.teardown(() => accessStub.restore());
+
+	const cwdStub = sinon.stub(process, 'cwd');
+	t.teardown(() => cwdStub.restore());
+	cwdStub.returns(resolve('package-only'));
+
+	const error = await t.throwsAsync(loadConfig({configFile: 'missing.js'}));
+	t.true(error.message.includes('Error loading missing.js'));
+	t.is(error.cause.code, 'EIO');
+});
 
 test.serial('throws an error if a config file contains `ava` property', notOk('contains-ava-property'));
 
